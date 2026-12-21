@@ -1,16 +1,141 @@
-<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Frameset//EN"
-   "http://www.w3.org/TR/xhtml1/DTD/xhtml1-frameset.dtd">
-<html>
-  <head>
-    <title>blastwaver</title>
-    <meta http-equiv="content-type" content="text/html; charset=utf-8" />
-    <link rel="stylesheet" type="text/css" href="style.css" />
-    <script data-ad-client="ca-pub-1202310498715631" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
-  </head>
-  <body>
-    <div id="container">
-      	<img src="images/logo_transparent.png" width="80%" />
-	<div class="wave"></div>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>blastwaver – Brick Rogue and Multiplication Table for Android</title>
+  <meta name="description" content="Android games from blastwaver: Brick Rogue, a roguelite brick breaker, and Multiplication Table, times tables with a friendly fox. Play with both right on the page.">
+  <meta name="theme-color" content="#0b1a4a">
+  <link rel="canonical" href="https://art-ix.github.io/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="blastwaver">
+  <meta property="og:description" content="Brick Rogue and Multiplication Table for Android. 3025 cubes that build both.">
+  <meta property="og:url" content="https://art-ix.github.io/">
+  <meta property="og:image" content="https://art-ix.github.io/images/og.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+  <link rel="stylesheet" href="style.css">
+  <link rel="modulepreload" href="assets/js/main.js">
+  <script type="module" src="assets/js/main.js"></script>
+  <script data-ad-client="ca-pub-1202310498715631" async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>
+</head>
+<body>
+  <canvas id="gl" aria-hidden="true"></canvas>
+
+  <header class="top">
+    <a class="brand" href="#top" aria-label="blastwaver"><img src="images/logo-light.svg" alt="" width="130" height="32"></a>
+    <div class="tools">
+      <button id="sound" type="button" aria-pressed="false" data-t="sound_off">Sound off</button>
+      <button id="lang" type="button" lang="pl" aria-label="Zmień język na polski">PL</button>
     </div>
-  </body>
+  </header>
+
+  <main id="top">
+    <section class="hero">
+      <h1 class="stage" data-form="0"><img src="images/logo-light.svg" alt="blastwaver" width="650" height="160"></h1>
+      <div class="hero-text" data-j>
+        <p class="lead" data-t="lead">Two Android games: a brick breaker that changes with every run, and a fox who teaches times tables.</p>
+        <nav class="picks" data-t-label="picks" aria-label="Games">
+          <a href="#brick-rogue"><img src="assets/img/icon-brick-rogue.webp" alt="" width="56" height="56">Brick Rogue</a>
+          <a href="#multiplication-table"><img src="assets/img/icon-multiplication-table.webp" alt="" width="56" height="56"><span data-t="mt">Multiplication Table</span></a>
+        </nav>
+        <p class="hint" data-t="hint">Tap anywhere to set off a blast.</p>
+      </div>
+    </section>
+
+    <section class="play rogue" id="brick-rogue">
+      <div class="text" data-j>
+        <h2>Brick Rogue</h2>
+        <p data-t="br_text">A brick breaker with a roguelite twist. Clear a level, pick an upgrade, and build your run out of lasers, multiball and chain lightning.</p>
+        <a class="get" href="https://play.google.com/store/apps/details?id=com.blastwaver.brickrogue" data-t="get">Get it on Google Play</a>
+      </div>
+      <div class="stage" id="wall" data-form="1" tabindex="0" role="group" aria-label="Playable demo. Use the left and right arrow keys to move the paddle." data-t-label="wall_label">
+        <img class="flat" src="assets/img/br-01-fever.webp" alt="" loading="lazy" width="540" height="960">
+        <div class="hud" aria-hidden="true">
+          <span id="score">0</span><span id="combo"></span><span id="arena">Orbit</span>
+          <i><b id="fever"></b></i>
+        </div>
+        <p class="steer" id="steer" aria-hidden="true" data-t="steer">Move sideways to take the paddle</p>
+      </div>
+    </section>
+
+    <section class="more rogue" data-form="2">
+      <dl class="facts" data-j>
+        <div><dt>22</dt><dd data-t="br_f1">upgrade cards</dd></div>
+        <div><dt>13</dt><dd data-t="br_f2">fusions of two cards</dd></div>
+        <div><dt>5</dt><dd data-t="br_f3">arenas, from Orbit to Abyss</dd></div>
+        <div><dt>10</dt><dd data-t="br_f4">levels between bosses</dd></div>
+      </dl>
+      <ul class="shots" tabindex="0" aria-label="Brick Rogue" data-j>
+        <li><img src="assets/img/br-01-fever.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s1">Keep the combo alive</p></li>
+        <li><img src="assets/img/br-03-pick.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s2">Pick an upgrade</p></li>
+        <li><img src="assets/img/br-04-fusion.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s3">Chain lightning</p></li>
+        <li><img src="assets/img/br-07-volt.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s4">Volt fires five lasers</p></li>
+        <li><img src="assets/img/br-02-combo.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s5">Three balls, one paddle</p></li>
+        <li><img src="assets/img/br-08-boss.webp" alt="" loading="lazy" width="540" height="960"><p data-t="br_s6">Break the boss core</p></li>
+      </ul>
+      <p class="note" data-j data-t="br_note">Plays offline, with one hand. Ads are optional: watch one for a revive or a reroll, or remove them with a one-time purchase.</p>
+    </section>
+
+    <section class="play fox" id="multiplication-table">
+      <div class="text" data-j>
+        <h2 data-t="mt">Multiplication Table</h2>
+        <p data-t="mt_text">A friendly fox teaches children aged 7 to 10 to multiply and divide up to 100. Here every answer is a tower with exactly that many cubes.</p>
+        <div class="quiz">
+          <img id="fox" src="assets/img/fox.webp" alt="" width="320" height="320">
+          <p class="ask" id="ask">7 × 8 = ?</p>
+          <div class="answers" id="answers"></div>
+          <p class="say" id="say" aria-live="polite" data-t="say_start">Pick an answer, or tap any tower.</p>
+        </div>
+        <a class="get" href="https://play.google.com/store/apps/details?id=com.blastwaver.multiplicationtable" data-t="get">Get it on Google Play</a>
+      </div>
+      <div class="stage" id="table" data-form="3">
+        <img class="flat" src="assets/img/mt-7-map.webp" alt="" loading="lazy" width="540" height="960">
+      </div>
+    </section>
+
+    <section class="more fox" data-form="4">
+      <dl class="facts" data-j>
+        <div><dt>3–5</dt><dd data-t="mt_f1">minutes a day</dd></div>
+        <div><dt>9</dt><dd data-t="mt_f2">worlds in Adventure</dd></div>
+        <div><dt>4</dt><dd data-t="mt_f3">practice games</dd></div>
+        <div><dt>10</dt><dd data-t="mt_f4">languages</dd></div>
+      </dl>
+      <ul class="shots" tabindex="0" aria-label="Multiplication Table" data-j>
+        <li><img data-pl src="assets/img/mt-1-today.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s1">Today’s lesson</p></li>
+        <li><img data-pl src="assets/img/mt-3-lesson.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s2">Type the answer</p></li>
+        <li><img data-pl src="assets/img/mt-5-balloons.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s3">Balloons</p></li>
+        <li><img data-pl src="assets/img/mt-6-space.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s4">Space journey</p></li>
+        <li><img data-pl src="assets/img/mt-2-adventure.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s5">Adventure</p></li>
+        <li><img data-pl src="assets/img/mt-7-map.webp" alt="" loading="lazy" width="540" height="960"><p data-t="mt_s6">Knowledge map for parents</p></li>
+      </ul>
+      <p class="note" data-j data-t="mt_note">Works offline, no account needed. Siblings get separate profiles. Free with ads, which a one-time purchase removes.</p>
+    </section>
+
+    <section class="end">
+      <div class="text" data-j>
+        <h2 data-t="end_title">It was 3025 cubes all along</h2>
+        <p data-t="end_text">The table from 1 × 1 to 10 × 10 adds up to 3025, which is 55 × 55. Lay the hundred towers down and they fill a perfect square. The same cubes made the logo, and 63 bricks plus a ball.</p>
+      </div>
+      <div class="stage" data-form="5"></div>
+      <div class="gets" data-j>
+        <a class="app" href="https://play.google.com/store/apps/details?id=com.blastwaver.brickrogue"><img src="assets/img/icon-brick-rogue.webp" alt="" width="56" height="56"><span><b>Brick Rogue</b><span data-t="on_play">on Google Play</span></span></a>
+        <a class="app" href="https://play.google.com/store/apps/details?id=com.blastwaver.multiplicationtable"><img src="assets/img/icon-multiplication-table.webp" alt="" width="56" height="56"><span><b data-t="mt">Multiplication Table</b><span data-t="on_play">on Google Play</span></span></a>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <img src="images/logo-light.svg" alt="blastwaver" width="130" height="32">
+    <ul>
+      <li><a href="privacy/brickrogue/" data-t="pp_br">Brick Rogue privacy policy</a></li>
+      <li><a href="privacy/" data-t="pp_mt">Multiplication Table privacy policy</a></li>
+      <li><a href="https://play.google.com/store/apps/developer?id=blastwaver" data-t="all">blastwaver on Google Play</a></li>
+    </ul>
+  </footer>
+  <div id="labels" aria-hidden="true"></div>
+</body>
 </html>
