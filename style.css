@@ -164,6 +164,7 @@ a { color: inherit; }
 .end { min-height: 100svh; padding: 9vh var(--gut) 5vh; display: grid; grid-template-rows: auto 1fr auto; gap: 14px; }
 .end .text { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 18px 4vw; align-items: end; }
 .end h2 { font-weight: 800; font-stretch: 118%; font-size: clamp(36px, 5.2vw, 78px); }
+.end .text > p { text-shadow: 0 0 4px #2c0a3c, 0 0 12px #2c0a3c, 0 0 20px #2c0a3c; }
 .end .stage { min-height: 46svh; }
 .gets { display: flex; flex-wrap: wrap; gap: 14px; justify-content: center; }
 .app span { display: grid; font-weight: 500; font-size: 15px; }
@@ -192,7 +193,7 @@ footer a { display: inline-block; padding: 10px 0; text-underline-offset: 4px; }
   .facts dt { font-size: clamp(60px, 20vw, 110px); }
   .shots li { flex-basis: 62vw; max-width: 260px; }
   .end .text { grid-template-columns: minmax(0, 1fr); }
-  .end .stage { min-height: 42svh; }
+  .end .stage { min-height: 42svh; margin: 0 calc(8px - var(--gut)); }
   .app { flex: 1 1 260px; }
 }
 @media (max-width: 460px) and (min-height: 501px) {

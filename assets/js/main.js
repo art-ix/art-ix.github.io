@@ -1,4 +1,4 @@
-import { clamp, dot, look, mix, mix3, mul, norm, persp, project, smooth } from './math.js';
+import { clamp, cross, dot, look, mix, mix3, mul, norm, persp, project, smooth } from './math.js';
 import { create_gfx } from './gfx.js';
 import { ARENAS, CARPET, DAY, N, NIGHT, TABLE, TABLE_FLOOR, TOWER, WALL, WORD, PITCH, create_swarm, tower_h, tower_x, tower_z } from './swarm.js';
 import { create_game } from './game.js';
@@ -104,8 +104,33 @@ function measure() {
     }
   }
 }
+// The carpet lies flat, so its near corner looms larger than its size suggests.
+// Fit its real corners into w x h pixels, for every angle the camera can sway to.
+let carpet = { id: '' };
+function fit_carpet(w, h) {
+  const id = `${w | 0} ${h | 0} ${V} ${tilt.on}`;
+  if (carpet.id === id) return carpet;
+  const s = SCENE[CARPET], k = calm ? 0 : s.sway * (tilt.on ? 1.5 : touch ? 0 : 1), sx = calm ? 0 : k + 0.05, sy = calm ? 0 : k * 0.6 + 0.02;
+  const n = norm(s.dir), pts = [];
+  for (const [i, j] of [[0, 0], [-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+    const z = norm([n[0] + i * sx, n[1] + j * sy, n[2]]), x = norm([z[2], 0, -z[0]]), y = cross(z, x);
+    for (const a of [-30, 30]) for (const b of [-3, 3]) for (const c of [-30, 30]) { const p = [a, b, c]; pts.push([dot(x, p), dot(y, p), dot(z, p)]); }
+  }
+  let dist = 200, cx = 0, cy = 0;
+  for (let i = 0; i < 12; i++) {
+    const at = (q) => pts.map((p) => (p[q] / (dist - p[2]) / FOV) * (V / 2)), xs = at(0), ys = at(1);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+    cx = (x0 + x1) / 2; cy = (y0 + y1) / 2;
+    dist = Math.max(60, dist * Math.max((x1 - x0) / w, (y1 - y0) / h));
+  }
+  return (carpet = { id, dist, cx, cy });
+}
 function item_view(it) {
   const f = swarm.forms[it.form], s = SCENE[it.form], r = it.rect;
+  if (it.form === CARPET) {
+    const c = fit_carpet(Math.max(r.w, 40), Math.max(r.h, 40));
+    return { dist: c.dist, ox: ((r.x + r.w / 2 - c.cx) / W) * 2 - 1, oy: 1 - ((r.y + r.h / 2 + c.cy) / V) * 2, dir: norm(s.dir), s, f };
+  }
   const dist = Math.max((f.hw * V) / Math.max(r.w, 40), (f.hh * V) / Math.max(r.h, 40)) / FOV;
   return { dist, ox: ((r.x + r.w / 2) / W) * 2 - 1, oy: 1 - ((r.y + r.h / 2) / V) * 2, dir: norm(s.dir), s, f };
 }
