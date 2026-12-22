@@ -164,6 +164,7 @@ export function create_swarm(two_lines, calm) {
       if (w.r > 190 * w.unit) blasts.splice(i, 1);
     }
     const fa = forms[a], fb = forms[b], K = calm ? 90 : 62, D = calm ? 19 : 9.5, ease = 1 - Math.exp(-7 * dt), cool = Math.exp(-2.6 * dt);
+    const id_flat = a === CARPET || b === CARPET;
     const wall_live = (a === WALL && s < 0.5) || (b === WALL && s > 0.5);
     for (let i = 0; i < N; i++) {
       const j = i * 3, q = i * 4;
@@ -191,6 +192,13 @@ export function create_swarm(two_lines, calm) {
       const mid = calm ? 0 : Math.sin(Math.PI * e);
       if (mid > 0.001) { const g = mid * 26; x += rnd[j] * g; y += rnd[j + 1] * g; z += rnd[j + 2] * g; }
 
+      if (st.charge) { // held down: the cubes gather and swirl around the finger
+        const c = st.charge, dx = x - c.p[0], dy = y - c.p[1], w = c.k * Math.exp(-Math.hypot(dx, dy) / (95 * c.unit)) * 0.97;
+        const a = t * (2.2 + axes[q + 3] * 2) + i, R = (5 + 9 * axes[q + 3]) * c.unit;
+        x = mix(x, c.p[0] + Math.cos(a) * R, w); y = mix(y, c.p[1] + Math.sin(a) * R * (id_flat ? 0.4 : 1), w); z = mix(z, c.p[2] + Math.sin(a * 0.7 + i) * R, w);
+        glow[i] = Math.max(glow[i], w * w * 0.3);
+      }
+
       let ax = (x - pos[q]) * K - vel[j] * D, ay = (y - pos[q + 1]) * K - vel[j + 1] * D, az = (z - pos[q + 2]) * K - vel[j + 2] * D;
       const want = e * 6.2832 * (i & 1 ? 1 : -1);
       let da = want - pos[q + 3]; da -= 6.28318 * Math.round(da / 6.28318);
@@ -203,7 +211,7 @@ export function create_swarm(two_lines, calm) {
           const f = (1 - h * h) * w.k * Math.exp(-d / (75 * w.unit)), g = (f * 900 * w.unit) / d;
           ax += dx * g + rnd[j] * f * 260 * w.unit; ay += dy * g + rnd[j + 1] * f * 260 * w.unit; az += dz * g + (f * 500 + rnd[j + 2] * 260 * f) * w.unit;
           as += f * 260 * rnd[j];
-          glow[i] = Math.min(0.55, glow[i] + f * dt * 7);
+          glow[i] = Math.min(0.42, glow[i] + Math.min(f, 0.8) * dt * 7);
         }
       }
       if (hover) {

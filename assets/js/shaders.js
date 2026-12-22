@@ -156,7 +156,7 @@ void main(){
   for(int i=0;i<6;i++){
     if(uWav[i].w<=0.) continue;
     float x=(length(p-uWav[i].xy)-uWav[i].z)/.16;
-    c+=c*exp(-x*x)*uWav[i].w*1.6;
+    c+=c*exp(-x*x)*min(uWav[i].w,.8)*1.2;
   }
   o=vec4(c,1.);
 }`;
@@ -260,7 +260,7 @@ void main(){
     vec2 d=p-uWav[i].xy; float r=length(d)+1e-4, x=(r-uWav[i].z)/.11;
     float g=exp(-x*x);
     off+=d/r*x*g*uWav[i].w*.11;
-    ring+=g*g*uWav[i].w;
+    ring+=g*g*min(uWav[i].w,.8);
   }
   off/=vec2(uAsp,1.);
   vec2 ca=(vUv-.5)*dot(vUv-.5,vUv-.5)*uCA;

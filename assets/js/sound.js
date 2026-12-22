@@ -29,6 +29,8 @@ const SCALE = [0, 3, 5, 7, 10, 12, 15, 17, 19, 22, 24];
 export const sfx = {
   blast() { tone('sine', 150, 32, 0.7, 0.9); noise(0.8, 0.5, 2600, 90); },
   hit(n) { const f = 392 * 2 ** (SCALE[Math.min(n, 10)] / 12); tone('triangle', f, f * 0.98, 0.18, 0.4); noise(0.09, 0.22, 5000, 700); },
+  laser() { tone('sawtooth', 1400, 260, 0.13, 0.1); },
+  charge() { tone('sine', 60, 420, 1.3, 0.35); },
   paddle() { tone('square', 190, 140, 0.07, 0.12); },
   explode() { tone('sine', 110, 30, 0.45, 0.8); noise(0.45, 0.5, 1800, 120); },
   lost() { tone('sawtooth', 220, 55, 0.5, 0.2); },

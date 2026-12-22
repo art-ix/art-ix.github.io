@@ -31,11 +31,13 @@ const FOV = Math.tan((34 * Math.PI) / 360);
 // ------------------------------------------------------------------- state
 let game = null, swarm = null, gfx = null;
 const ptr = { x: innerWidth / 2, y: innerHeight / 2, sx: 0, sy: 0, inside: false };
+const tilt = { x: 0, y: 0, x0: null, y0: null, on: false };
+let charge = null;
 const waves = [], wave_data = new Float32Array(24);
 let now = 0, shake = 0, scrolled = scrollY;
 let W = innerWidth, V = innerHeight;
 let cam = null; // last frame's camera, for picking
-const quiz = { a: 7, b: 8, solved: false, peek: null, lift: 0, timer: 0 };
+const quiz = { a: 7, b: 8, solved: false, peek: null, lift: 0, timer: 0, streak: 0, slip: false };
 
 // ------------------------------------------------------------------ blasts
 function ray(cx, cy) {
@@ -177,10 +179,11 @@ function tick(dt) {
   const s = A === B ? 0 : smooth(0.12, 0.88, (at - A.hi) / Math.max(1, B.lo - A.hi));
   const va = item_view(A), vb = item_view(B);
 
-  ptr.sx += (((ptr.x / W) * 2 - 1) - ptr.sx) * (1 - Math.exp(-4 * dt));
-  ptr.sy += ((1 - (ptr.y / V) * 2) - ptr.sy) * (1 - Math.exp(-4 * dt));
+  const aim = tilt.on ? [tilt.x, tilt.y] : touch ? [0, 0] : [(ptr.x / W) * 2 - 1, 1 - (ptr.y / V) * 2];
+  ptr.sx += (aim[0] - ptr.sx) * (1 - Math.exp(-4 * dt));
+  ptr.sy += (aim[1] - ptr.sy) * (1 - Math.exp(-4 * dt));
   shake *= Math.exp(-4.5 * dt);
-  const sway = touch || calm ? 0 : mix(va.s.sway, vb.s.sway, s);
+  const sway = calm ? 0 : mix(va.s.sway, vb.s.sway, s) * (tilt.on ? 1.5 : 1);
   const drift = calm ? 0 : Math.sin(now * 0.4) * 0.05;
   let dir = mix3(va.dir, vb.dir, s);
   dir = norm([dir[0] - ptr.sx * sway + drift, dir[1] - ptr.sy * sway * 0.6 + (calm ? 0 : Math.cos(now * 0.33) * 0.02), dir[2]]);
@@ -197,7 +200,8 @@ function tick(dt) {
   // the wall
   const wall = near_form(WALL);
   if (wall > 0.85) { if (!calm || game.g.user > 0) game.step(dt, now); else game.g.fever = 0; }
-  else if (wall < 0.05 && game.g.left < 63) { game.build(game.g.arena); game.serve(); game.g.wait = 0; }
+  else if (wall < 0.05 && (game.g.left < 63 || game.g.ups.size)) game.reset();
+  if (charge) { charge.t += dt; charge.p = world_point(charge.x, charge.y) || charge.p; shake = Math.max(shake, 0.22 * charged()); }
 
   // the tower in question
   const table = near_form(TABLE), [pa, pb] = quiz.peek || [quiz.a, quiz.b];
@@ -206,7 +210,8 @@ function tick(dt) {
   const p = ptr.inside && !touch ? world_point(ptr.x, ptr.y) : null;
   swarm.update(dt, t, {
     a: A.form, b: B.form, s,
-    ball: wall > 0.85 ? { x: game.g.x, y: game.g.y, fever: game.g.fever_on > 0 } : null,
+    ball: wall > 0.85 ? { x: game.g.balls[0].x, y: game.g.balls[0].y, fever: game.g.fever_on > 0 } : null,
+    charge: charge && charge.p && charged() > 0 ? { p: charge.p, k: charged(), unit: swarm.forms[form].radius / 62 } : null,
     pick0: table > 0.5 ? TOWER[pa][pb] : -1, pick1: table > 0.5 ? TOWER[pa][pb] + pa * pb : -1,
     lift: quiz.lift, pick_glow: 0.16, dim_others: table > 0.5 ? 0.72 : 0,
     hover: form === WORD && s === 0 && !calm ? p : null, hover_r: 11,
@@ -232,21 +237,24 @@ function tick(dt) {
     fever: calm ? 0 : clamp(game.g.fever_on) * wall, waves: wave_data,
     floor: { y: mix(va.f.floor, vb.f.floor, s), k: va.s.floor * (1 - smooth(0, 0.35, s)) + vb.s.floor * smooth(0.65, 1, s), gloss: mix(va.s.gloss, vb.s.gloss, s) },
     dim: mix(va.s.dim, vb.s.dim, s), mirror: LEVELS[quality.level].mirror,
-    point: ball_on ? { p: [game.g.x, game.g.y, 3], c: game.g.fever_on > 0 ? [2.6, 1.1, 0.3] : [0.7, 1.5, 2.4], r: 11 }
+    point: ball_on ? { p: [game.g.balls[0].x, game.g.balls[0].y, 3], c: game.g.fever_on > 0 ? [2.6, 1.1, 0.3] : [0.7, 1.5, 2.4], r: 11 }
       : { p: p ? [p[0], p[1] + (form === CARPET ? 7 : 0), p[2] + (form === CARPET ? 0 : 9)] : [0, 0, 1e4], c: form === TABLE ? [0, 0, 0] : [2.4, 0.6, 1], r: 12 },
     bloom: light.bloom, threshold: light.thr, aberration: calm ? 0 : 0.006 + shake * 0.05,
   });
   draw_labels(table > 0.93);
   const fade = A.form === WORD && A !== B ? 1 - smooth(0.02, 0.3, s) : form === WORD ? 1 : 0;
   if (fade !== hero_fade) { hero_fade = fade; hero_text.style.opacity = fade; }
-  if (wall > 0.02) hud(wall, va, vb);
+  hud(wall);
 }
 
 const hero_text = document.querySelector('.hero-text'); let hero_fade = 1;
 const shown = {};
 const set_text = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
+let hud_on = true;
 function hud(k) {
-  const g = game.g, el = $('wall');
+  const g = game.g, el = $('wall'), show = k > 0.02;
+  if (show !== hud_on) { hud_on = show; el.classList.toggle('away', !show); }
+  if (!show) return;
   set_text('score', g.score.toLocaleString('en-US'));
   set_text('combo', g.combo > 1 ? `×${g.combo}` : '');
   set_text('arena', ARENAS[g.arena].name);
@@ -258,7 +266,24 @@ function hud(k) {
   h.style.width = `${(x1 - x0).toFixed(1)}px`;
   h.style.translate = `${(x0 - r.left).toFixed(1)}px calc(${(y - r.top).toFixed(1)}px - 100% - 8px)`;
   h.style.opacity = smooth(0.7, 1, k);
-  $('steer').style.top = `${(((1 - project(cam.vp, [0, -14, 0])[1]) / 2) * V - r.top).toFixed(1)}px`;
+  $('steer').style.opacity = smooth(0.7, 1, k);
+  set_text('ups', [...g.ups].map((u) => tr.cards[u][0]).join(' + '));
+  const sy = (y) => `${(((1 - project(cam.vp, [0, y, 0])[1]) / 2) * V - r.top).toFixed(1)}px`;
+  $('ups').style.top = sy(-44.5); $('ups').style.opacity = smooth(0.7, 1, k);
+  const c = $('cards'), q0 = project(cam.vp, [-40, 10, 0]), q1 = project(cam.vp, [40, 10, 0]), qx = ((q0[0] + 1) / 2) * W;
+  c.style.left = `${(qx - r.left).toFixed(1)}px`; c.style.width = `${(((q1[0] + 1) / 2) * W - qx).toFixed(1)}px`;
+  c.style.top = `${(((1 - q0[1]) / 2) * V - r.top).toFixed(1)}px`;
+  $('steer').style.top = sy(-14);
+}
+
+function show_cards(ids) {
+  const c = $('cards');
+  c.replaceChildren(...(ids || []).map((id) => {
+    const e = document.createElement('button'), b = document.createElement('b'), t = document.createElement('span');
+    e.type = 'button'; e.className = id; [b.textContent, t.textContent] = tr.cards[id];
+    e.append(b, t); e.onclick = () => game.choose(id); return e;
+  }));
+  if (ids) $('steer').classList.add('off');
 }
 
 // -------------------------------------------------------------------- quiz
@@ -270,7 +295,7 @@ function options(a, b) {
 }
 function ask(a, b, say) {
   clearTimeout(quiz.timer);
-  Object.assign(quiz, { a, b, solved: false, peek: null });
+  Object.assign(quiz, { a, b, solved: false, peek: null, slip: false });
   $('ask').textContent = `${a} × ${b} = ?`;
   if (say) $('say').textContent = say;
   $('answers').replaceChildren(...options(a, b).map((v) => {
@@ -280,14 +305,15 @@ function ask(a, b, say) {
 function answer(v, btn) {
   if (quiz.solved) return;
   const { a, b } = quiz;
-  if (v !== a * b) { btn.className = 'no'; btn.disabled = true; $('say').textContent = tr.no(v, a, b); sfx.no(); return; }
+  if (v !== a * b) { quiz.slip = true; quiz.streak = 0; btn.className = 'no'; btn.disabled = true; $('say').textContent = tr.no(v, a, b); sfx.no(); return; }
   quiz.solved = true; quiz.peek = null;
-  btn.className = 'yes'; $('ask').textContent = `${a} × ${b} = ${v}`; $('say').textContent = tr.yes(a, b);
+  btn.className = 'yes'; $('ask').textContent = `${a} × ${b} = ${v}`; if (!quiz.slip) quiz.streak++;
+  $('say').textContent = quiz.streak > 1 ? tr.streak(quiz.streak) : tr.yes(a, b);
   sfx.yes();
   if (!calm) $('fox').animate([{ transform: 'none' }, { transform: 'translateY(-34px) rotate(-10deg) scale(1.08)', offset: 0.35 }, { transform: 'translateY(0) rotate(5deg) scale(1.08,.9)', offset: 0.7 }, { transform: 'none' }], { duration: 620, easing: 'ease-out' });
   if (cam && cam.form === TABLE) {
     const q = project(cam.vp, [tower_x(a), TABLE_FLOOR + tower_h(a, b), tower_z(b)]);
-    blast(((q[0] + 1) / 2) * W, ((1 - q[1]) / 2) * V, 0.7);
+    blast(((q[0] + 1) / 2) * W, ((1 - q[1]) / 2) * V, Math.min(1.5, 0.6 + 0.15 * quiz.streak));
   }
   quiz.timer = setTimeout(() => {
     const had_focus = $('answers').contains(document.activeElement);
@@ -307,17 +333,53 @@ function tower_at(cx, cy) {
 }
 
 // ------------------------------------------------------------------- input
+const charged = () => (charge ? smooth(0, 1.2, charge.t) : 0);
+let swallow = false, charge_from = null;
 function listen() {
   addEventListener('pointermove', (e) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.inside = true; }, { passive: true });
   document.addEventListener('pointerleave', () => { ptr.inside = false; });
   addEventListener('resize', resize);
   addEventListener('click', (e) => {
+    if (swallow) { swallow = false; return; }
     if (e.target.closest('a, button')) return;
     if (e.target.closest('#table') && cam.form === TABLE) {
       const t = tower_at(e.clientX, e.clientY);
       if (t) { ask(t[0], t[1], tr.peek(t[0], t[1])); sfx.paddle(); return; }
     }
     blast(e.clientX, e.clientY, cam.form === WALL ? 0.5 : 1);
+  });
+
+  // press and hold on the logo or the finale to charge a bigger blast
+  let press = 0;
+  const cancel = () => { clearTimeout(press); charge = null; };
+  addEventListener('pointerdown', (e) => {
+    swallow = false; cancel();
+    if (calm || e.button || !e.target.closest('.hero, .end') || e.target.closest('a, button')) return;
+    const at = { x: e.clientX, y: e.clientY };
+    press = setTimeout(() => { charge = { ...at, t: 0, p: world_point(at.x, at.y) }; sfx.charge(); }, 220);
+    charge_from = at;
+  });
+  addEventListener('pointermove', (e) => {
+    if (charge) { charge.x = e.clientX; charge.y = e.clientY; } else if (charge_from && Math.hypot(e.clientX - charge_from.x, e.clientY - charge_from.y) > 10) clearTimeout(press);
+  }, { passive: true });
+  addEventListener('pointerup', () => {
+    clearTimeout(press); charge_from = null;
+    if (!charge) return;
+    const k = 1 + 1.3 * charged(), { x, y } = charge;
+    charge = null; swallow = true; setTimeout(() => { swallow = false; }, 60);
+    blast(x, y, k); if (navigator.vibrate) navigator.vibrate(Math.round(18 * k));
+  });
+  addEventListener('pointercancel', cancel); addEventListener('blur', cancel);
+  addEventListener('contextmenu', (e) => { if (charge) e.preventDefault(); });
+
+  // phones have no hovering pointer, so the scene follows the tilt instead
+  if (touch && !calm) addEventListener('deviceorientation', (e) => {
+    if (e.gamma === null || e.beta === null) return;
+    const flat = innerWidth > innerHeight, gx = flat ? e.beta : e.gamma, gy = flat ? e.gamma : e.beta;
+    if (tilt.x0 === null) { tilt.x0 = gx; tilt.y0 = gy; }
+    // the resting angle drifts towards however the phone is held now
+    tilt.x0 += (gx - tilt.x0) * 0.004; tilt.y0 += (gy - tilt.y0) * 0.004;
+    tilt.x = clamp((gx - tilt.x0) / 22, -1, 1); tilt.y = clamp((gy - tilt.y0) / 22, -1, 1); tilt.on = true;
   });
 
   const wall = $('wall');
@@ -345,7 +407,7 @@ function start() {
   const at_screen = (p) => { const q = project(cam.vp, p); return [((q[0] + 1) / 2) * W, ((1 - q[1]) / 2) * V]; };
   game = create_game(swarm, {
     spark: (p, v, life, col, size) => gfx.spark(p, v, now, life, col, size),
-    hit: (n) => sfx.hit(n), wall() {}, paddle: () => sfx.paddle(), arena() {},
+    hit: (n) => sfx.hit(n), paddle: () => sfx.paddle(), laser: () => sfx.laser(), picked: () => sfx.yes(), offer: show_cards,
     lost() { sfx.lost(); if (!calm) shake = 0.5; },
     fever() { ripple(...at_screen([0, 0, 0]), 0.8); sfx.yes(); },
     explode(p) { ripple(...at_screen(p), 0.35); if (!calm) shake = Math.max(shake, 0.35); sfx.explode(); },

@@ -85,14 +85,14 @@ export function create_gfx(canvas, N, axes) {
     const col = buf(AB, n * 16, DYN); attr(3, 4, 1);
     buf(AB, axis, gl.STATIC_DRAW); attr(4, 4, 1);
     const glow = buf(AB, n * 4, DYN); attr(5, 1, 1);
-    if (stretch) { buf(AB, stretch, gl.STATIC_DRAW); attr(6, 3, 1); }
+    let str = null;
+    if (stretch) { str = buf(AB, n * 12, DYN); attr(6, 3, 1); }
     gl.bindVertexArray(null);
-    return { vao, pos, col, glow, n };
+    return { vao, pos, col, glow, stretch: str, n };
   }
   const cubes = batch(N, axes, null);
   const up = new Float32Array(SOLIDS * 4); for (let i = 0; i < SOLIDS; i++) up[i * 4 + 1] = 1;
-  // paddle, two side rails, top rail
-  const solids = batch(SOLIDS, up, new Float32Array([17, 1.9, 2.6, 0.5, 97, 0.7, 0.5, 97, 0.7, 88, 0.5, 0.7, 1, 1, 1, 1, 1, 1]));
+  const solids = batch(SOLIDS, up, true); // laid out by game.js
 
   const spark_data = [new Float32Array(MAX_SPARKS * 4).fill(-99), new Float32Array(MAX_SPARKS * 4).fill(1), new Float32Array(MAX_SPARKS * 4)];
   const spark_vao = gl.createVertexArray();
@@ -174,7 +174,7 @@ export function create_gfx(canvas, N, axes) {
   // s: everything the frame needs, prepared by main.js
   function render(s) {
     upload(cubes.pos, s.pos); upload(cubes.col, s.col); upload(cubes.glow, s.glow);
-    if (s.solids) { upload(solids.pos, s.solids.pos); upload(solids.col, s.solids.col); upload(solids.glow, s.solids.glow); }
+    if (s.solids) { upload(solids.pos, s.solids.pos); upload(solids.col, s.solids.col); upload(solids.glow, s.solids.glow); upload(solids.stretch, s.solids.stretch); }
     if (spark_dirty) { spark_buf.forEach((b, i) => upload(b, spark_data[i])); spark_dirty = false; }
 
     const l = s.light, D = s.radius * 3;
