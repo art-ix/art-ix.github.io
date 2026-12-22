@@ -13,9 +13,10 @@
   --body: 'Archivo', system-ui, sans-serif;
 }
 * { box-sizing: border-box; min-width: 0; }
-html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+/* clipped on html as well, and body positioned: otherwise anything that sticks out makes phones zoom the page out */
+html { overflow-x: clip; scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
 body {
-  margin: 0; overflow-x: clip; color: #fff;
+  margin: 0; position: relative; overflow-x: clip; color: #fff;
   font: 400 17px/1.55 var(--body);
   background: #12307c linear-gradient(200deg, #0054b0, #b81c58) fixed;
   -webkit-tap-highlight-color: transparent;

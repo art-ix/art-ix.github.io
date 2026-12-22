@@ -305,7 +305,10 @@ function hud(k) {
   put_style('fever', 'transform', `scaleX(${g.fever.toFixed(3)})`);
   // line the readout up with the board, wherever the camera puts it
   const box = items.find((it) => it.form === WALL).rect, r = { left: box.x, top: box.y }, o = smooth(0.7, 1, k).toFixed(3), a = project(cam.vp, [-43, 48, 0]), b = project(cam.vp, [43, 48, 0]);
-  const x0 = ((a[0] + 1) / 2) * W, x1 = ((b[0] + 1) / 2) * W, y = ((1 - Math.max(a[1], b[1])) / 2) * V;
+  // between scenes the board can be far wider than the screen, and a readout that
+  // followed it out there would make phones zoom the whole page out
+  const inside = (nx) => clamp(((nx + 1) / 2) * W, box.x, box.x + box.w);
+  const x0 = inside(a[0]), x1 = inside(b[0]), y = ((1 - Math.max(a[1], b[1])) / 2) * V;
   put_style('hud', 'width', `${Math.round(x1 - x0)}px`);
   put_style('hud', 'translate', `${(x0 - r.left).toFixed(1)}px calc(${(y - r.top).toFixed(1)}px - 100% - 8px)`);
   for (const id of ['hud', 'steer', 'ups']) put_style(id, 'opacity', o);
@@ -313,8 +316,8 @@ function hud(k) {
   const sy = (y) => `${(((1 - project(cam.vp, [0, y, 0])[1]) / 2) * V - r.top).toFixed(1)}px`;
   put_style('ups', 'translate', `0 ${sy(-44.5)}`); put_style('steer', 'translate', `0 ${sy(-14)}`);
   if (!g.offer) return;
-  const q0 = project(cam.vp, [-40, 10, 0]), q1 = project(cam.vp, [40, 10, 0]), qx = ((q0[0] + 1) / 2) * W;
-  put_style('cards', 'width', `${Math.round(((q1[0] + 1) / 2) * W - qx)}px`);
+  const q0 = project(cam.vp, [-40, 10, 0]), q1 = project(cam.vp, [40, 10, 0]), qx = inside(q0[0]);
+  put_style('cards', 'width', `${Math.round(inside(q1[0]) - qx)}px`);
   put_style('cards', 'translate', `${(qx - r.left).toFixed(1)}px ${(((1 - q0[1]) / 2) * V - r.top).toFixed(1)}px`);
 }
 
