@@ -16,7 +16,7 @@
   <link rel="icon" href="images/favicon.svg" type="image/svg+xml">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@100..125,400..800&display=swap" media="print" onload="this.media='all'">
   <link rel="stylesheet" href="style.css">
   <link rel="modulepreload" href="assets/js/main.js">
   <link rel="modulepreload" href="assets/js/math.js">
@@ -62,7 +62,7 @@
       </div>
       <div class="stage" id="wall" data-form="1" tabindex="0" role="group" aria-label="Playable demo. Use the left and right arrow keys to move the paddle." data-t-label="wall_label">
         <img class="flat" src="assets/img/br-01-fever.webp" alt="" loading="lazy" width="540" height="960">
-        <div class="hud" aria-hidden="true">
+        <div class="hud" id="hud" aria-hidden="true">
           <span id="score">0</span><span id="combo"></span><span id="arena">Orbit</span>
           <i><b id="fever"></b></i>
         </div>

@@ -40,21 +40,39 @@ function cube_mesh(b = 0.11) {
   return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint16Array(idx) };
 }
 
-export function create_gfx(canvas, N, axes) {
+// The same cube without its bevels, for the shadow map and the blurred mirror.
+function box_mesh() {
+  const pos = [], nor = [], idx = [];
+  for (let a = 0; a < 3; a++) for (const s of [-1, 1]) {
+    const u = (a + 1) % 3, v = (a + 2) % 3, n = pos.length / 3;
+    for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
+      const c = [0, 0, 0], m = [0, 0, 0]; c[a] = s * 0.5; c[u] = p * 0.5; c[v] = q * 0.5; m[a] = s;
+      pos.push(...c); nor.push(...m);
+    }
+    idx.push(...(s > 0 ? [n, n + 1, n + 2, n, n + 2, n + 3] : [n, n + 2, n + 1, n, n + 3, n + 2]));
+  }
+  return { pos: new Float32Array(pos), nor: new Float32Array(nor), idx: new Uint16Array(idx) };
+}
+
+export async function create_gfx(canvas, N, axes) {
   const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) return null;
-  const hdr = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
+  const packed = !!gl.getExtension('EXT_color_buffer_float'); // allows R11F_G11F_B10F, half the memory traffic
+  const hdr = packed || !!gl.getExtension('EXT_color_buffer_half_float');
   gl.getExtension('OES_texture_float_linear');
 
+  // Start every compile before asking about any of them, so the driver can work in parallel.
   function program(vs, fs) {
-    const p = gl.createProgram();
+    const p = gl.createProgram(), shaders = [];
     for (const [t, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]]) {
-      const s = gl.createShader(t);
+      const s = gl.createShader(t); shaders.push(s);
       gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(p, s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS) && !gl.isContextLost()) throw new Error(gl.getShaderInfoLog(s));
     }
     gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error(gl.getProgramInfoLog(p));
+    return { p, shaders };
+  }
+  function finish({ p, shaders }) {
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS) && !gl.isContextLost()) throw new Error([gl.getProgramInfoLog(p), ...shaders.map((s) => gl.getShaderInfoLog(s))].join('\n'));
     const u = {};
     for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
       const name = gl.getActiveUniform(p, i).name.replace('[0]', '');
@@ -67,27 +85,32 @@ export function create_gfx(canvas, N, axes) {
     floor: program(S.floorVS, S.floorFS), dust: program(S.dustVS, S.pointFS), spark: program(S.sparkVS, S.pointFS),
     down: program(S.fullVS, S.downFS), up: program(S.fullVS, S.upFS), final: program(S.fullVS, S.finalFS),
   };
+  // Asking for a result too early freezes the page until the driver is done. A fence tells
+  // when the queue has got past the compiles, then the extension reports any still running.
+  const until = async (done) => { for (let i = 0; i < 400 && !gl.isContextLost() && !done(); i++) await new Promise((r) => setTimeout(r, 15)); };
+  const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), par = gl.getExtension('KHR_parallel_shader_compile');
+  gl.flush();
+  if (fence) { await until(() => gl.getSyncParameter(fence, gl.SYNC_STATUS) === gl.SIGNALED); gl.deleteSync(fence); }
+  if (par) await until(() => Object.values(P).every(({ p }) => gl.getProgramParameter(p, par.COMPLETION_STATUS_KHR)));
+  for (const k in P) P[k] = finish(P[k]);
 
   const buf = (target, data, usage) => { const b = gl.createBuffer(); gl.bindBuffer(target, b); gl.bufferData(target, data, usage); return b; };
   const attr = (loc, size, div) => { gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0); if (div) gl.vertexAttribDivisor(loc, div); };
 
-  const mesh = cube_mesh();
   const AB = gl.ARRAY_BUFFER, DYN = gl.DYNAMIC_DRAW;
-  const vb = buf(AB, mesh.pos, gl.STATIC_DRAW), nb = buf(AB, mesh.nor, gl.STATIC_DRAW);
-  const ib = buf(gl.ELEMENT_ARRAY_BUFFER, mesh.idx, gl.STATIC_DRAW);
+  const meshes = [cube_mesh(), box_mesh()].map((m) => ({ vb: buf(AB, m.pos, gl.STATIC_DRAW), nb: buf(AB, m.nor, gl.STATIC_DRAW), ib: buf(gl.ELEMENT_ARRAY_BUFFER, m.idx, gl.STATIC_DRAW), n: m.idx.length }));
   function batch(n, axis, stretch) {
-    const vao = gl.createVertexArray();
-    gl.bindVertexArray(vao);
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
-    gl.bindBuffer(AB, vb); attr(0, 3);
-    gl.bindBuffer(AB, nb); attr(1, 3);
-    const pos = buf(AB, n * 16, DYN); attr(2, 4, 1);
-    const col = buf(AB, n * 16, DYN); attr(3, 4, 1);
-    buf(AB, axis, gl.STATIC_DRAW); attr(4, 4, 1);
-    const glow = buf(AB, n * 4, DYN); attr(5, 1, 1);
-    let str = null;
-    if (stretch) { str = buf(AB, n * 12, DYN); attr(6, 3, 1); }
-    gl.bindVertexArray(null);
+    const pos = buf(AB, n * 16, DYN), col = buf(AB, n * 16, DYN), ax = buf(AB, axis, gl.STATIC_DRAW), glow = buf(AB, n * 4, DYN);
+    const str = stretch ? buf(AB, n * 12, DYN) : null;
+    const vao = meshes.map((m) => {
+      const v = gl.createVertexArray(), use = (b, ...a) => { gl.bindBuffer(AB, b); attr(...a); };
+      gl.bindVertexArray(v);
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, m.ib);
+      use(m.vb, 0, 3); use(m.nb, 1, 3); use(pos, 2, 4, 1); use(col, 3, 4, 1); use(ax, 4, 4, 1); use(glow, 5, 1, 1);
+      if (str) use(str, 6, 3, 1);
+      gl.bindVertexArray(null);
+      return v;
+    });
     return { vao, pos, col, glow, stretch: str, n };
   }
   const cubes = batch(N, axes, null);
@@ -103,10 +126,11 @@ export function create_gfx(canvas, N, axes) {
 
   // ------------------------------------------------------------ targets
   const IF = hdr ? gl.RGBA16F : gl.RGBA8, TY = hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
-  function target(w, h, depth) {
+  const LF = packed ? gl.R11F_G11F_B10F : IF, LFMT = packed ? gl.RGB : gl.RGBA; // for pictures without alpha
+  function target(w, h, depth, light) {
     const t = gl.createTexture(), f = gl.createFramebuffer();
     gl.bindTexture(gl.TEXTURE_2D, t);
-    gl.texImage2D(gl.TEXTURE_2D, 0, IF, w, h, 0, gl.RGBA, TY, null);
+    gl.texImage2D(gl.TEXTURE_2D, 0, light ? LF : IF, w, h, 0, light ? LFMT : gl.RGBA, TY, null);
     for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
@@ -122,7 +146,7 @@ export function create_gfx(canvas, N, axes) {
     const n = Math.min(want, gl.getParameter(gl.MAX_SAMPLES));
     const f = gl.createFramebuffer(), c = gl.createRenderbuffer(), d = gl.createRenderbuffer();
     gl.bindFramebuffer(gl.FRAMEBUFFER, f);
-    gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, IF, w, h);
+    gl.bindRenderbuffer(gl.RENDERBUFFER, c); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, LF, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, c);
     gl.bindRenderbuffer(gl.RENDERBUFFER, d); gl.renderbufferStorageMultisample(gl.RENDERBUFFER, n, gl.DEPTH_COMPONENT24, w, h);
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, d);
@@ -148,34 +172,48 @@ export function create_gfx(canvas, N, axes) {
     if (R) [R.scene, R.ms, R.bg, R.ref, ...R.bloom].forEach((x) => x && x.free());
     canvas.width = w; canvas.height = h;
     const bloom = [];
-    for (let i = 0, a = w >> 1, b = h >> 1; i < 6 && a > 4 && b > 4; i++, a >>= 1, b >>= 1) bloom.push(target(a, b));
-    R = { w, h, samples, scene: target(w, h, true), ms: samples > 1 ? multisampled(w, h, samples) : null, bg: target(Math.max(2, w >> (w > 1200 ? 2 : 1)), Math.max(2, h >> (w > 1200 ? 2 : 1))), ref: target(w >> 1, h >> 1, true), bloom };
+    for (let i = 0, a = w >> 1, b = h >> 1; i < 6 && a > 4 && b > 4; i++, a >>= 1, b >>= 1) bloom.push(target(a, b, false, true));
+    const ms = samples > 1 ? multisampled(w, h, samples) : null, soft = w > 1200 ? 4 : 3;
+    R = { w, h, samples, ms, scene: target(w, h, !ms, true), bg: target(Math.max(2, Math.round(w / soft)), Math.max(2, Math.round(h / soft))), ref: target(w >> 1, h >> 1, true), bloom };
   }
 
   const tex = (unit, t, loc) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(loc, unit); };
   const bind = (t) => { gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); gl.viewport(0, 0, t ? t.w : R.w, t ? t.h : R.h); };
   const full = () => { gl.bindVertexArray(empty); gl.drawArrays(gl.TRIANGLES, 0, 3); };
   const upload = (b, d) => { gl.bindBuffer(AB, b); gl.bufferSubData(AB, 0, d); };
-  function draw_cubes(with_solids) {
-    gl.bindVertexArray(cubes.vao);
+  // Tiled phone GPUs otherwise copy these buffers out to memory for nothing.
+  const drop = (target, ...a) => gl.invalidateFramebuffer(target, a);
+  function draw_cubes(with_solids, plain) {
+    const m = plain ? 1 : 0, count = meshes[m].n;
+    gl.bindVertexArray(cubes.vao[m]);
     gl.vertexAttrib3f(6, 1, 1, 1);
-    gl.drawElementsInstanced(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_SHORT, 0, N);
-    if (with_solids) { gl.bindVertexArray(solids.vao); gl.drawElementsInstanced(gl.TRIANGLES, mesh.idx.length, gl.UNSIGNED_SHORT, 0, SOLIDS); }
+    gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, N);
+    if (with_solids) { gl.bindVertexArray(solids.vao[m]); gl.drawElementsInstanced(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, 0, SOLIDS); }
   }
 
-  let spark_head = 0, spark_dirty = false;
+  let spark_head = 0, spark_new = 0, spark_end = -1; // next slot, how many are new, when the last one dies
   function spark(p, v, birth, life, c, size) {
-    const i = spark_head * 4; spark_head = (spark_head + 1) % MAX_SPARKS; spark_dirty = true;
+    const i = spark_head * 4; spark_head = (spark_head + 1) % MAX_SPARKS; spark_new = Math.min(MAX_SPARKS, spark_new + 1); spark_end = Math.max(spark_end, birth + life);
     spark_data[0].set([p[0], p[1], p[2], birth], i);
     spark_data[1].set([v[0], v[1], v[2], life], i);
     spark_data[2].set([c[0], c[1], c[2], size], i);
+  }
+
+  function upload_sparks() {
+    const from = (spark_head - spark_new + MAX_SPARKS) % MAX_SPARKS, tail = Math.min(spark_new, MAX_SPARKS - from);
+    spark_buf.forEach((b, i) => {
+      gl.bindBuffer(AB, b);
+      gl.bufferSubData(AB, from * 16, spark_data[i], from * 4, tail * 4);
+      if (spark_new > tail) gl.bufferSubData(AB, 0, spark_data[i], 0, (spark_new - tail) * 4);
+    });
+    spark_new = 0;
   }
 
   // s: everything the frame needs, prepared by main.js
   function render(s) {
     upload(cubes.pos, s.pos); upload(cubes.col, s.col); upload(cubes.glow, s.glow);
     if (s.solids) { upload(solids.pos, s.solids.pos); upload(solids.col, s.solids.col); upload(solids.glow, s.solids.glow); upload(solids.stretch, s.solids.stretch); }
-    if (spark_dirty) { spark_buf.forEach((b, i) => upload(b, spark_data[i])); spark_dirty = false; }
+    if (spark_new) upload_sparks();
 
     const l = s.light, D = s.radius * 3;
     const lview = look([s.at[0] + l.key[0] * D, s.at[1] + l.key[1] * D, s.at[2] + l.key[2] * D], s.at);
@@ -187,7 +225,7 @@ export function create_gfx(canvas, N, axes) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadow.f); gl.viewport(0, 0, SM, SM);
     gl.clear(gl.DEPTH_BUFFER_BIT);
     gl.useProgram(P.depth.p); gl.uniformMatrix4fv(P.depth.u.uVP, false, sm);
-    draw_cubes(!!s.solids);
+    draw_cubes(!!s.solids, true);
 
     // background, soft enough for a quarter of the resolution
     gl.disable(gl.DEPTH_TEST);
@@ -210,13 +248,17 @@ export function create_gfx(canvas, N, axes) {
     const mirror = s.mirror && s.floor.k > 0.02;
     if (mirror) {
       bind(R.ref); gl.enable(gl.DEPTH_TEST); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-      cube_uniforms(true); gl.cullFace(gl.FRONT); draw_cubes(!!s.solids); gl.cullFace(gl.BACK);
+      cube_uniforms(true); gl.cullFace(gl.FRONT); draw_cubes(!!s.solids, true); gl.cullFace(gl.BACK);
+      drop(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT);
     }
 
     const main = R.ms || R.scene;
     bind({ f: main.f, w: R.w, h: R.h });
     gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.disable(gl.DEPTH_TEST);
+    // cubes first; the backdrop and the floor are then only shaded where they show
+    gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
+    cube_uniforms(false); draw_cubes(!!s.solids);
+    gl.depthRange(1, 1); gl.depthMask(false);
     gl.useProgram(P.up.p); gl.uniform1f(P.up.u.uK, 1); tex(0, R.bg.t, P.up.u.uTex); full();
 
     if (s.floor.k > 0.02) {
@@ -230,23 +272,24 @@ export function create_gfx(canvas, N, axes) {
       gl.disable(gl.BLEND); gl.enable(gl.CULL_FACE);
     }
 
-    gl.enable(gl.DEPTH_TEST);
-    cube_uniforms(false); draw_cubes(!!s.solids);
-
-    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.depthMask(false);
+    gl.depthRange(0, 1);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
     u = P.dust.u; gl.useProgram(P.dust.p);
     gl.uniformMatrix4fv(u.uVP, false, s.vp); gl.uniform3fv(u.uO, s.at); gl.uniform1f(u.uT, s.t); gl.uniform1f(u.uR, s.radius);
     gl.uniform1f(u.uPx, R.h * 0.013); gl.uniform4fv(u.uW, s.world);
     gl.bindVertexArray(empty); gl.drawArrays(gl.POINTS, 0, 700);
-    u = P.spark.u; gl.useProgram(P.spark.p);
-    gl.uniformMatrix4fv(u.uVP, false, s.vp); gl.uniform1f(u.uT, s.t); gl.uniform1f(u.uPx, R.h * 1.4);
-    gl.bindVertexArray(spark_vao); gl.drawArrays(gl.POINTS, 0, MAX_SPARKS);
+    if (s.t < spark_end) {
+      u = P.spark.u; gl.useProgram(P.spark.p);
+      gl.uniformMatrix4fv(u.uVP, false, s.vp); gl.uniform1f(u.uT, s.t); gl.uniform1f(u.uPx, R.h * 1.4);
+      gl.bindVertexArray(spark_vao); gl.drawArrays(gl.POINTS, 0, MAX_SPARKS);
+    }
     gl.disable(gl.BLEND); gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.disable(gl.CULL_FACE);
 
     if (R.ms) {
       gl.bindFramebuffer(gl.READ_FRAMEBUFFER, R.ms.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, R.scene.f);
       gl.blitFramebuffer(0, 0, R.w, R.h, 0, 0, R.w, R.h, gl.COLOR_BUFFER_BIT, gl.NEAREST);
-    }
+      drop(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.DEPTH_ATTACHMENT);
+    } else drop(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT);
 
     // bloom
     gl.useProgram(P.down.p);

@@ -89,10 +89,18 @@ function knock(cx, cy, k) {
 
 // ------------------------------------------------------------------ layout
 const items = [...document.querySelectorAll('[data-form]')].map((el) => ({ el, form: +el.dataset.form, field: el.classList.contains('more') }));
+// Reading the layout every frame is slow, so sizes are kept and only the scroll offset moves.
+let stale = true, read_at = 0;
+function read_layout() {
+  stale = false; read_at = now;
+  const top = scrollY; measure.doc = root.scrollHeight;
+  for (const it of items) { const r = it.el.getBoundingClientRect(); it.box = { x: r.left, y: r.top + top, w: r.width, h: r.height }; }
+}
 function measure() {
-  const top = scrollY, doc = root.scrollHeight;
+  if (stale || now - read_at > 1) read_layout();
+  const top = scrollY, doc = measure.doc;
   for (const it of items) {
-    const r = it.el.getBoundingClientRect();
+    const b = it.box, r = { left: b.x, top: b.y - top, bottom: b.y - top + b.h, width: b.w, height: b.h };
     if (it.field) {
       it.lo = r.top + top + V * 0.5; it.hi = Math.max(it.lo, r.bottom + top - V * 0.5);
       it.rect = { x: 0, y: 0, w: W, h: V };
@@ -171,20 +179,29 @@ function resize() {
   const c = $('gl'); W = c.clientWidth || innerWidth; V = c.clientHeight || innerHeight;
   const q = LEVELS[quality.level], dpr = Math.min(devicePixelRatio || 1, touch ? 1.75 : 2) * q.s;
   const cap = Math.min(1, 2560 / (W * dpr));
-  gfx.resize(W * dpr * cap, V * dpr * cap, q.ms);
+  stale = true;
+  // past 1.5 pixels per point two samples look the same as four
+  gfx.resize(W * dpr * cap, V * dpr * cap, dpr * cap >= 1.5 ? Math.min(2, q.ms) : q.ms);
 }
 function watch_speed(ms) {
   if (ms > 250 || document.hidden) return;
   quality.sum += ms; quality.n++;
   if (quality.n < 50) return;
   const avg = quality.sum / quality.n; quality.sum = quality.n = 0;
-  if (avg > 25 && quality.level < LEVELS.length - 1) { quality.level++; resize(); }
+  if (avg > 21 && quality.level < LEVELS.length - 1) {
+    quality.level = Math.min(LEVELS.length - 1, quality.level + (avg > 40 ? 2 : 1)); quality.sum = 0; quality.n = -10; // let the change settle
+    try { sessionStorage.setItem('level', quality.level); } catch { /* private mode */ }
+    resize();
+  }
 }
 
-let last = 0;
+let last = 0, seen = 0, moving = 0;
 function frame(ms) {
   requestAnimationFrame(frame);
   if (!last) { last = ms; return; }
+  // 120 Hz phones: full rate while scrolling, 60 otherwise, to spare the battery
+  if (scrollY !== seen) { seen = scrollY; moving = ms; }
+  if (touch && ms - moving > 300 && ms - last < 9.5) return;
   watch_speed(ms - last);
   const dt = Math.min(0.034, (ms - last) / 1000); last = ms;
   tick(dt);
@@ -276,6 +293,8 @@ const hero_text = document.querySelector('.hero-text'); let hero_fade = 1;
 const shown = {};
 const set_text = (id, v) => { if (shown[id] !== v) { shown[id] = v; $(id).textContent = v; } };
 let hud_on = true;
+const styled = new Map();
+function put_style(id, prop, v) { const key = id + prop; if (styled.get(key) !== v) { styled.set(key, v); $(id).style[prop] = v; } }
 function hud(k) {
   const g = game.g, el = $('wall'), show = k > 0.02;
   if (show !== hud_on) { hud_on = show; el.classList.toggle('away', !show); }
@@ -283,22 +302,20 @@ function hud(k) {
   set_text('score', g.score.toLocaleString('en-US'));
   set_text('combo', g.combo > 1 ? `×${g.combo}` : '');
   set_text('arena', ARENAS[g.arena].name);
-  $('fever').style.transform = `scaleX(${g.fever.toFixed(3)})`;
+  put_style('fever', 'transform', `scaleX(${g.fever.toFixed(3)})`);
   // line the readout up with the board, wherever the camera puts it
-  const r = el.getBoundingClientRect(), a = project(cam.vp, [-43, 48, 0]), b = project(cam.vp, [43, 48, 0]);
+  const box = items.find((it) => it.form === WALL).rect, r = { left: box.x, top: box.y }, o = smooth(0.7, 1, k).toFixed(3), a = project(cam.vp, [-43, 48, 0]), b = project(cam.vp, [43, 48, 0]);
   const x0 = ((a[0] + 1) / 2) * W, x1 = ((b[0] + 1) / 2) * W, y = ((1 - Math.max(a[1], b[1])) / 2) * V;
-  const h = el.querySelector('.hud');
-  h.style.width = `${(x1 - x0).toFixed(1)}px`;
-  h.style.translate = `${(x0 - r.left).toFixed(1)}px calc(${(y - r.top).toFixed(1)}px - 100% - 8px)`;
-  h.style.opacity = smooth(0.7, 1, k);
-  $('steer').style.opacity = smooth(0.7, 1, k);
+  put_style('hud', 'width', `${Math.round(x1 - x0)}px`);
+  put_style('hud', 'translate', `${(x0 - r.left).toFixed(1)}px calc(${(y - r.top).toFixed(1)}px - 100% - 8px)`);
+  for (const id of ['hud', 'steer', 'ups']) put_style(id, 'opacity', o);
   set_text('ups', [...g.ups].map((u) => tr.cards[u][0]).join(' + '));
   const sy = (y) => `${(((1 - project(cam.vp, [0, y, 0])[1]) / 2) * V - r.top).toFixed(1)}px`;
-  $('ups').style.top = sy(-44.5); $('ups').style.opacity = smooth(0.7, 1, k);
-  const c = $('cards'), q0 = project(cam.vp, [-40, 10, 0]), q1 = project(cam.vp, [40, 10, 0]), qx = ((q0[0] + 1) / 2) * W;
-  c.style.left = `${(qx - r.left).toFixed(1)}px`; c.style.width = `${(((q1[0] + 1) / 2) * W - qx).toFixed(1)}px`;
-  c.style.top = `${(((1 - q0[1]) / 2) * V - r.top).toFixed(1)}px`;
-  $('steer').style.top = sy(-14);
+  put_style('ups', 'translate', `0 ${sy(-44.5)}`); put_style('steer', 'translate', `0 ${sy(-14)}`);
+  if (!g.offer) return;
+  const q0 = project(cam.vp, [-40, 10, 0]), q1 = project(cam.vp, [40, 10, 0]), qx = ((q0[0] + 1) / 2) * W;
+  put_style('cards', 'width', `${Math.round(((q1[0] + 1) / 2) * W - qx)}px`);
+  put_style('cards', 'translate', `${(qx - r.left).toFixed(1)}px ${(((1 - q0[1]) / 2) * V - r.top).toFixed(1)}px`);
 }
 
 function show_cards(ids) {
@@ -364,6 +381,9 @@ function listen() {
   addEventListener('pointermove', (e) => { ptr.x = e.clientX; ptr.y = e.clientY; ptr.inside = true; }, { passive: true });
   document.addEventListener('pointerleave', () => { ptr.inside = false; });
   addEventListener('resize', resize);
+  const ro = new ResizeObserver(() => { stale = true; });
+  ro.observe(document.body); items.forEach((it) => ro.observe(it.el));
+  addEventListener('load', () => { stale = true; });
   addEventListener('click', (e) => {
     if (swallow) { swallow = false; return; }
     if (e.target.closest('a, button')) return;
@@ -422,13 +442,13 @@ function listen() {
 }
 
 // ------------------------------------------------------------------- start
-function start() {
+async function start() {
   const c = $('gl');
   const two_lines = innerWidth < innerHeight * 0.95;
   swarm = create_swarm(two_lines, calm);
-  root.classList.add('gl'); // the canvas needs a size before the first frame
-  gfx = create_gfx(c, N, swarm.axes);
+  gfx = await create_gfx(c, N, swarm.axes); // the plain page stays up and usable meanwhile
   if (!gfx) throw new Error('WebGL2 is not available');
+  root.classList.add('gl'); // the canvas needs a size before the first frame
   const at_screen = (p) => { const q = project(cam.vp, p); return [((q[0] + 1) / 2) * W, ((1 - q[1]) / 2) * V]; };
   game = create_game(swarm, {
     spark: (p, v, life, col, size) => gfx.spark(p, v, now, life, col, size),
@@ -439,6 +459,7 @@ function start() {
     clear(p) { ripple(...at_screen(p), 1); if (!calm) shake = 0.8; sfx.blast(); },
   });
   c.addEventListener('webglcontextlost', () => { root.classList.remove('gl'); draw_labels(false); });
+  try { quality.level = clamp(+sessionStorage.getItem('level') || 0, 0, LEVELS.length - 1); } catch { /* private mode */ }
   resize(); listen();
   requestAnimationFrame(frame);
   if (!calm) setTimeout(() => { if (cam && cam.form === WORD) ripple(cam.ox * W / 2 + W / 2, (1 - cam.oy) * V / 2, 1.1); }, 120);
@@ -452,5 +473,4 @@ $('sound').addEventListener('click', (e) => {
   e.currentTarget.setAttribute('aria-pressed', on); e.currentTarget.dataset.t = on ? 'sound_on' : 'sound_off';
   e.currentTarget.textContent = tr[e.currentTarget.dataset.t]; set_sound(on); if (on) sfx.yes();
 });
-try { start(); } catch (err) { root.classList.remove('gl'); console.warn(err); }
-$('say').textContent = invite();
+start().catch((err) => { root.classList.remove('gl'); console.warn(err); }).then(() => { if (!quiz.solved) $('say').textContent = invite(); });

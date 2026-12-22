@@ -144,13 +144,13 @@ export function create_swarm(two_lines, calm) {
   function shape(id, i, t, st) {
     const f = forms[id], j = i * 3;
     let x = f.P[j], y = f.P[j + 1], z = f.P[j + 2];
-    if (id === WORD) z += Math.sin(Math.hypot(x, y) * 0.16 - t * 1.7) * 0.7;
+    if (id === WORD) z += Math.sin(Math.sqrt(x * x + y * y) * 0.16 - t * 1.7) * 0.7;
     else if (id === NIGHT || id === DAY) {
       const a = f.orbit[j] + t * (id === DAY ? -0.02 : 0.03) * (1.4 - f.orbit[j + 1] / 125);
       x = Math.cos(a) * f.orbit[j + 1]; y = Math.sin(a) * f.orbit[j + 1];
       z = ((f.orbit[j + 2] + 130 + t * (id === DAY ? 1.5 : 4)) % 175) - 130;
     } else if (id === CARPET) {
-      const d = Math.hypot(x, z);
+      const d = Math.sqrt(x * x + z * z);
       y = Math.sin(d * 0.3 - t * 2.1) * 1.5 * Math.exp(-d * 0.018) + Math.sin(x * 0.13 + t * 0.7) * Math.cos(z * 0.11 - t * 0.5) * 1.1;
     } else if (id === TABLE && i >= st.pick0 && i < st.pick1) y += st.lift;
     T[0] = x; T[1] = y; T[2] = z;
